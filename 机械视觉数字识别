@@ -1,0 +1,92 @@
+>> %% 单数字0-9模板匹配识别系统（我用的我自己的模板）
+clear; clc; close all;
+
+%%  读取自定义0-9数字模板库
+templateSize = [28,28];
+digitTemplates = cell(1,10);
+
+for num = 0:9
+    tempPath = [num2str(num) '.jpg']; 
+    tempRaw = imread(tempPath);
+    if size(tempRaw,3) == 3
+        tempGray = rgb2gray(tempRaw);
+    else
+        tempGray = tempRaw;
+    end
+    tempBw = imbinarize(tempGray);
+    tempBw = imcomplement(tempBw);
+    tempResized = imresize(tempBw, templateSize);
+    digitTemplates{num+1} = tempResized;
+end
+
+%%  读取待识别单数字图片
+imgPath = 'D:\Mdate\'; 
+I = imread(imgPath);
+figure('Name','图像预处理全过程');
+subplot(2,3,1); imshow(I); title('原图');
+
+%%  图像预处理：灰度+降噪 
+if size(I,3)==3
+    grayImg = rgb2gray(I);
+else
+    grayImg = I;
+end
+subplot(2,3,2); imshow(grayImg); title('灰度图');
+
+blurImg = imgaussfilt(grayImg, 1.2);
+subplot(2,3,3); imshow(blurImg); title('高斯降噪');
+
+%%  二值化 + 形态学开闭运算去除噪点 
+bwImg = imbinarize(blurImg);
+bwImg = imcomplement(bwImg);
+subplot(2,3,4); imshow(bwImg); title('二值反转图');
+
+seSmall = strel('square',2);
+bwClean = imopen(bwImg, seSmall);
+seFill = strel('disk',1);
+bwClean = imclose(bwClean, seFill);
+subplot(2,3,5); imshow(bwClean); title('形态学降噪后');
+
+%% 轮廓提取，截取数字有效区域 
+stats = regionprops(bwClean, 'BoundingBox', 'Area');
+maxArea = 0;
+digitBox = [];
+for i = 1:length(stats)
+    if stats(i).Area > maxArea
+        maxArea = stats(i).Area;
+        digitBox = stats(i).BoundingBox;
+    end
+end
+digitCrop = imcrop(bwClean, digitBox);
+subplot(2,3,6); imshow(digitCrop); title('裁剪出单个数字');
+
+%% 尺寸归一化到模板28×28 
+digitNorm = imresize(digitCrop, templateSize);
+
+%% 模板匹配 
+maxCorr = -1;
+resultNum = -1;
+corrScore = zeros(1,10);
+
+for n = 0:9
+    temp = digitTemplates{n+1};
+    corrMap = normxcorr2(digitNorm, temp);
+    currentMax = max(corrMap(:));
+    corrScore(n+1) = currentMax;
+    if currentMax > maxCorr
+        maxCorr = currentMax;
+        resultNum = n;
+    end
+end
+
+%% 输出识别结果 
+fprintf('========== 识别结果 ==========\n');
+fprintf('各数字匹配相似度(0~9)：\n');
+disp(corrScore);
+fprintf('最高匹配相似度：%.4f\n', maxCorr);
+fprintf('识别出的数字：%d\n', resultNum);
+msgbox(sprintf('识别完成！\n识别数字：%d\n匹配相似度：%.4f',resultNum,maxCorr),'识别结果');
+
+figure('Name','模板匹配对比');
+subplot(1,2,1); imshow(digitNorm); title('待识别归一化数字');
+subplot(1,2,2); imshow(digitTemplates{resultNum+1}); title(['匹配模板：' num2str(resultNum)]);
